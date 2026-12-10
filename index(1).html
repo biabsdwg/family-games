@@ -1,0 +1,160 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Family Games</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<style>
+:root{--g:#1f6b3a;--gl:#e6f2ea;--ink:#1d2b22;--p1:#1f6b3a;--p2:#800020;--y:#d98a1f;color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+*{box-sizing:border-box}
+body{margin:0;background:#fff;color:var(--ink);font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;font-size:20px;text-align:center}
+main{max-width:480px;margin:0 auto;padding:20px 16px 40px}
+h1{color:var(--g);font-size:32px;line-height:1.2;margin:24px 0 8px}
+p{margin:8px 0 16px}
+button{font:inherit;font-weight:700;border:0;border-radius:18px;cursor:pointer;color:#fff;background:var(--g);padding:16px 22px;min-height:56px}
+button.alt{background:var(--gl);color:var(--g)}
+.tile{display:block;width:100%;margin:14px 0;text-align:left;padding:20px;background:var(--gl);color:var(--ink);font-weight:400}
+.tile b{display:block;color:var(--g);font-size:26px}
+.row{display:flex;gap:12px;justify-content:center;flex-wrap:wrap;margin:14px 0}
+input{font:inherit;font-size:30px;text-align:center;width:180px;padding:12px;border:3px solid var(--g);border-radius:16px;letter-spacing:6px}
+.code{font-size:44px;font-weight:800;letter-spacing:8px;color:var(--g);background:var(--gl);border-radius:18px;padding:8px 16px;display:inline-block}
+.status{font-size:24px;font-weight:700;min-height:36px;margin:10px 0}
+.grid{display:grid;gap:8px;margin:12px auto;max-width:360px}
+.cell{aspect-ratio:1;background:var(--gl);border-radius:16px;display:flex;align-items:center;justify-content:center;font-size:56px;font-weight:800;padding:0;color:var(--g)}
+.c4{grid-template-columns:repeat(7,1fr);gap:4px}
+.c4 .cell{border-radius:50%;font-size:0;min-height:0}
+.c4 .cell.a{background:var(--p1)}.c4 .cell.b{background:var(--p2)}
+.o{color:var(--p2)}
+.wrow{display:flex;gap:6px;justify-content:center;margin:6px 0}
+.l{width:52px;height:52px;border:3px solid #cfd8d2;border-radius:10px;font-size:28px;font-weight:800;display:flex;align-items:center;justify-content:center;text-transform:uppercase}
+.l.g{background:var(--g);color:#fff;border-color:var(--g)}.l.y{background:var(--y);color:#fff;border-color:var(--y)}.l.x{background:#8a948e;color:#fff;border-color:#8a948e}
+.small{font-size:16px;color:#5b6b61}
+.hide{display:none}
+.ban{position:fixed;inset:0;z-index:10;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:24px;color:#fff;font-size:22px}
+.ban b{font-size:44px;line-height:1.15;margin-bottom:12px}
+.ban.win{background:var(--g)}.ban.lose{background:var(--p2)}.ban.draw{background:#4a5a50}
+</style>
+</head>
+<body>
+<main id="app"></main>
+<script>
+const app=document.getElementById('app');
+const WORDS="apple beach bread brush chair cloud dance dream earth field flame grape heart horse house juice lemon light money mouse music night ocean paint party piano plant queen river robot shine smile snake spoon stone sugar tiger toast train water whale wheel zebra candy puppy cream bunny".split(' ');
+let name='',roomOn=false,S=null;
+
+try{const h=decodeURIComponent(location.hash.slice(1)).replace(/-/g,' ').trim();if(h){name=h;localStorage.setItem('fg-name',h)}else name=localStorage.getItem('fg-name')||''}catch(e){}
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const cap=s=>s.replace(/\b\w/g,c=>c.toUpperCase());
+
+function home(){
+  leave();
+  if(!name){
+    app.innerHTML='<h1>Welcome!</h1><p>Who is playing today?</p><input id="n" maxlength="20" style="letter-spacing:0;width:260px" placeholder="Your name"><div class="row"><button id="ok">Continue</button></div>';
+    document.getElementById('ok').onclick=()=>{const v=document.getElementById('n').value.trim();if(v){name=v;try{localStorage.setItem('fg-name',v)}catch(e){}home()}};
+    return;
+  }
+  app.innerHTML='<h1>Welcome back, '+esc(cap(name))+'</h1><p>Pick a game to play together.</p>'+(getCount()?'<p class="small" style="font-size:20px">🏆 Games played together: <b style="color:var(--g)">'+getCount()+'</b></p>':'')+
+  '<button class="tile" data-g="ttt"><b>Tic Tac Toe</b>Get three in a row</button>'+
+  '<button class="tile" data-g="c4"><b>Connect 4</b>Drop discs, line up four</button>'+
+  '<button class="tile" data-g="wd"><b>Word Guess</b>Find the secret word together</button>';
+  app.querySelectorAll('.tile').forEach(b=>b.onclick=()=>lobby(b.dataset.g));
+}
+function getCount(){try{return +localStorage.getItem('fg-count')||0}catch(e){return 0}}
+function bumpCount(){try{localStorage.setItem('fg-count',String(getCount()+1))}catch(e){}}
+const TITLE={ttt:'Tic Tac Toe',c4:'Connect 4',wd:'Word Guess'};
+function lobby(g){
+  app.innerHTML='<h1>'+TITLE[g]+'</h1><p>One of you starts a game and shares the code on the call. The other types it in.</p>'+
+  '<div class="row"><button id="new">Start a new game</button></div><p>or</p>'+
+  '<input id="c" inputmode="numeric" maxlength="4" placeholder="1234"><div class="row"><button class="alt" id="join">Join with code</button></div>'+
+  '<div class="row"><button class="alt" id="back">Back</button></div>';
+  document.getElementById('back').onclick=home;
+  document.getElementById('new').onclick=()=>start(g,String(1000+Math.floor(Math.random()*9000)),1);
+  document.getElementById('join').onclick=()=>{const c=document.getElementById('c').value.trim();if(/^\d{4}$/.test(c))start(g,c,2);else document.getElementById('c').style.borderColor='#c0392b'};
+}
+function fresh(g){return g==='wd'?{gs:[]}:{b:Array(g==='ttt'?9:42).fill(0),t:1,w:0}}
+const NS='fgames-7k3q-';
+const cid=Math.random().toString(36).slice(2,10);
+let es=null,conn=false;
+function start(g,code,side){
+  S={g,code,side,st:fresh(g),seq:0,peer:false};
+  roomOn=true;conn=false;draw();
+  try{
+    es=new EventSource('https://ntfy.sh/'+NS+g+code+'/sse?since=2h');
+    es.onopen=()=>{conn=true;post({t:'hello'});draw()};
+    es.onerror=()=>{conn=false;draw()};
+    es.onmessage=ev=>{try{const e=JSON.parse(ev.data);if(e.event==='message')handle(JSON.parse(e.message))}catch(x){}};
+  }catch(e){}
+}
+function post(o){if(!S)return;try{fetch('https://ntfy.sh/'+NS+S.g+S.code,{method:'POST',body:JSON.stringify(Object.assign({cid:cid,ts:Date.now()},o))}).catch(()=>{})}catch(e){}}
+function handle(d){
+  if(!S||!d||d.cid===cid)return;
+  let ch=false;
+  if(!S.peer&&Date.now()-d.ts<300000){S.peer=true;ch=true}
+  if(d.t==='hello')send();
+  if(d.t==='state'&&d.seq>S.seq){S.seq=d.seq;S.st=d.st;ch=true}
+  if(ch)draw();
+}
+function send(){post({t:'state',seq:S.seq,st:S.st})}
+function leave(){if(S&&S.timer)clearTimeout(S.timer);try{es&&es.close()}catch(e){}es=null;conn=false;roomOn=false;S=null}
+function commit(st){S.st=st;S.seq++;send();draw()}
+
+const LINES=[[0,1,2],[3,4,5],[6,7,8],[0,3,6],[1,4,7],[2,5,8],[0,4,8],[2,4,6]];
+function tttWin(b){for(const[a,c,d]of LINES)if(b[a]&&b[a]===b[c]&&b[a]===b[d])return b[a];return b.every(x=>x)?3:0}
+function c4Win(b){const D=[[1,0],[0,1],[1,1],[1,-1]];for(let r=0;r<6;r++)for(let c=0;c<7;c++){const v=b[r*7+c];if(!v)continue;for(const[dc,dr]of D){let k=1;while(k<4){const rr=r+dr*k,cc=c+dc*k;if(rr<0||rr>5||cc<0||cc>6||b[rr*7+cc]!==v)break;k++}if(k===4)return v}}return b.every(x=>x)?3:0}
+
+function header(){
+  return '<p class="small">Game code</p><div class="code">'+esc(S.code)+'</div>'+
+  '<p class="small">'+(!conn?'Connecting… please check your internet.':S.peer?'Connected. You are '+(S.side===1?'Player 1 (green)':'Player 2 (burgundy)')+'.':'Waiting for the other player to join…')+'</p>';
+}
+function footer(){return '<div class="row"><button class="alt" id="again">New round</button><button class="alt" id="leave">Leave</button></div>'}
+function wire(){document.getElementById('leave').onclick=home;document.getElementById('again').onclick=()=>commit(fresh(S.g))}
+function turnText(st){
+  if(st.w===3)return"It's a draw!";
+  if(st.w)return(roomOn?(st.w===S.side?'You win! 🎉':'The other player wins'):'Player '+st.w+' wins! 🎉');
+  return roomOn?(st.t===S.side?'Your turn':"Their turn"):'Player '+st.t+"'s turn";
+}
+const mine=st=>!roomOn||st.t===S.side;
+
+function checkEnd(){
+  if(S.done)return;
+  const {g,st}=S;let r=null,extra='';
+  if(g==='wd'){const w=WORDS[Number(S.code)%WORDS.length];if(st.gs.includes(w))r='win';else if(st.gs.length>=6){r='lose';extra='The word was '+w.toUpperCase()}}
+  else if(st.w===3)r='draw';else if(st.w)r=st.w===S.side?'win':'lose';
+  if(!r)return;
+  S.done=true;bumpCount();
+  S.banner={r:r,extra:extra};
+  S.timer=setTimeout(home,6000);
+}
+function showBanner(){
+  const b=S.banner,t=b.r==='win'?'Congratulations!! 🎉':b.r==='lose'?'Better luck next time!':"It's a draw!";
+  const d=document.createElement('div');d.className='ban '+b.r;
+  d.innerHTML='<b>'+t+'</b>'+(b.extra?'<div>'+esc(b.extra)+'</div>':'')+'<div style="margin-top:18px">Taking you back to the home page…</div>';
+  app.appendChild(d);
+}
+function draw(){
+  if(!S)return;
+  checkEnd();
+  const {g,st}=S;let h='<h1 style="font-size:26px">'+TITLE[g]+'</h1>'+header();
+  if(g==='ttt'){
+    h+='<div class="status">'+turnText(st)+'</div><div class="grid" style="grid-template-columns:repeat(3,1fr)">'+
+    st.b.map((v,i)=>'<button class="cell'+(v===2?' o':'')+'" data-i="'+i+'">'+(v===1?'X':v===2?'O':'')+'</button>').join('')+'</div>';
+  }else if(g==='c4'){
+    h+='<div class="status">'+turnText(st)+'</div><div class="grid c4">'+
+    st.b.map((v,i)=>'<button class="cell'+(v===1?' a':v===2?' b':'')+'" data-c="'+(i%7)+'" aria-label="column '+(i%7+1)+'">.</button>').join('')+'</div>'+
+    '<p class="small">Tap any column to drop a disc. You are '+(!roomOn||S.side===1?'green':'burgundy')+'.</p>';
+  }else{
+    const word=WORDS[Number(S.code)%WORDS.length];
+    const done=st.gs.includes(word),over=done||st.gs.length>=6;
+    h+='<div class="status">'+(done?'You found it together! 🎉':over?'The word was '+word.toUpperCase():'Take turns guessing the 5-letter word')+'</div>';
+    for(let r=0;r<6;r++){h+='<div class="wrow">';const gw=st.gs[r];for(let i=0;i<5;i++){let c='l',t='';if(gw){t=esc(gw[i]);c+=gw[i]===word[i]?' g':word.includes(gw[i])?' y':' x'}h+='<div class="'+c+'">'+t+'</div>'}h+='</div>'}
+    if(!over)h+='<div class="row"><input id="w" maxlength="5" autocapitalize="none" autocomplete="off" style="width:200px;letter-spacing:4px"><button id="go">Guess</button></div>';
+  }
+  h+=footer();app.innerHTML=h;wire();if(S.banner)showBanner();
+  if(g==='ttt')app.querySelectorAll('[data-i]').forEach(b=>b.onclick=()=>{const i=+b.dataset.i;if(st.w||st.b[i]||!mine(st))return;const n={b:st.b.slice(),t:st.t===1?2:1,w:0};n.b[i]=st.t;n.w=tttWin(n.b);commit(n)});
+  if(g==='c4')app.querySelectorAll('[data-c]').forEach(b=>b.onclick=()=>{const c=+b.dataset.c;if(st.w||!mine(st))return;for(let r=5;r>=0;r--)if(!st.b[r*7+c]){const n={b:st.b.slice(),t:st.t===1?2:1,w:0};n.b[r*7+c]=st.t;n.w=c4Win(n.b);commit(n);return}});
+  if(g==='wd'){const go=document.getElementById('go');if(go){const f=()=>{const v=document.getElementById('w').value.toLowerCase().trim();if(/^[a-z]{5}$/.test(v))commit({gs:st.gs.concat(v)});else document.getElementById('w').style.borderColor='#c0392b'};go.onclick=f;document.getElementById('w').onkeydown=e=>{if(e.key==='Enter')f()}}}
+}
+home();
+</script>
+</body>
+</html>
